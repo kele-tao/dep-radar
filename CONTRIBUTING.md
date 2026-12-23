@@ -41,7 +41,7 @@ House rules:
 
 1. Add a `_your_check(project, findings)` function in `src/dep_radar/analyzer.py`.
 2. Pick a category and a severity; if you add a category, add it to `CATEGORY_CAPS` and
-   document the cap in `docs/SCORING.md`.
+   `CATEGORY_LABELS` in `analyzer.py`, and document the cap in `docs/SCORING.md`.
 3. Add fixtures to the tests that are *known* to trigger and *known* to not trigger.
 4. Add one line to the README "What it does" list and to `CHANGELOG.md`.
 
@@ -58,6 +58,15 @@ usage error.
 - One logical change per PR, with a short description of the behaviour change.
 - Tests for the new behaviour, and a note in `CHANGELOG.md` under "Unreleased".
 - If you change the score formula, include the before/after numbers in the PR body.
+
+## Where the specifications live
+
+- `docs/ARCHITECTURE.md` - module map, layering rules and the determinism rules.
+- `docs/SCORING.md` - weights, caps, grade bands and the penalty breakdown.
+- `docs/REPORT.md` - terminal, JSON, HTML report and SARIF contracts.
+- `docs/DIFF.md` - `dep-radar diff` comparison rules, regression rule, exit codes, schema.
+- `docs/SBOM.md` - the CycloneDX-like and SPDX-like field mapping.
+- `docs/ROADMAP.md` - what dep-radar deliberately does not do, and what comes next.
 
 ## Reporting security issues
 

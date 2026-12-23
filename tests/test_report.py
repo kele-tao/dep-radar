@@ -6,7 +6,8 @@ import json
 
 import pytest
 
-from dep_radar.analyzer import analyze
+from dep_radar.analyzer import Finding, analyze, compute_score, penalty_breakdown
+from dep_radar.model import Severity
 from dep_radar.parsers import parse_ecosystem
 from dep_radar.report import (
     Theme,
@@ -99,7 +100,7 @@ def test_html_is_self_contained(analysis):
     assert "<style>" in html
     assert "http://" not in html.replace("https://github.com", "")
     assert "axois" in html
-    assert html.count("<tr>") >= len(analysis.findings)
+    assert html.count('<tr class="finding') == len(analysis.findings)
 
 
 def test_html_escapes_content(tmp_path):
@@ -122,3 +123,32 @@ def test_headline_shows_score_and_grade(analysis):
     text = headline(analysis, Theme(color=False))
     assert str(analysis.score) in text
     assert analysis.grade in text
+
+
+def test_terminal_report_shows_where_the_points_went(analysis):
+    text = render_terminal(analysis, theme=Theme(color=False))
+    assert "points lost " + str(100 - analysis.score) + ":" in text
+    for category, points in analysis.penalties:
+        assert category + " -" + str(points) in text
+
+
+def test_json_payload_includes_score_penalties(analysis):
+    payload = json.loads(render_json(analysis))
+    assert payload["score_penalties"] == {
+        category: points for category, points in analysis.penalties
+    }
+    assert payload["score_penalties"]
+    total = sum(payload["score_penalties"].values())
+    assert abs(total - (100 - analysis.score)) <= 0.5
+
+
+def test_penalty_breakdown_skips_info_and_matches_the_score():
+    findings = [
+        Finding("a", "typosquat", Severity.CRITICAL, "x", "t"),
+        Finding("b", "unused", Severity.INFO, "y", "t"),
+    ]
+    breakdown = penalty_breakdown(findings)
+    assert [category for category, _ in breakdown] == ["typosquat"]
+    score, _ = compute_score(findings)
+    assert abs(sum(points for _, points in breakdown) - (100 - score)) <= 0.5
+    assert penalty_breakdown([]) == []

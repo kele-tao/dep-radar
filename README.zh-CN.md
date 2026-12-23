@@ -7,9 +7,12 @@
 [![ci](https://github.com/kele-tao/dep-radar/actions/workflows/ci.yml/badge.svg)](https://github.com/kele-tao/dep-radar/actions/workflows/ci.yml)
 ![python](https://img.shields.io/badge/python-3.10%2B-blue)
 ![license](https://img.shields.io/badge/license-MIT-green)
-![tests](https://img.shields.io/badge/tests-247%20passing-brightgreen)
+![tests](https://img.shields.io/badge/tests-295%20passing-brightgreen)
 
-![dep-radar scan](docs/screenshot.png)
+![dep-radar HTML 报告](docs/screenshot.png)
+
+*真实的 `dep-radar scan examples/node-app --html report.html` 输出——仓库中提交的报告为
+[docs/sample-report.html](docs/sample-report.html)。*
 
 `dep-radar` 读取你手上已经有的 manifest 和 lockfile，重建出完整的依赖图——包括同一个包
 在不同深度上的多份副本——然后报告那些真正会让包被攻陷的问题：一个和流行包只差一次按键的
@@ -51,8 +54,14 @@
 - **`explain <pkg>`**——回答“它为什么在我的树里”，给出从项目根出发的具体依赖路径。
 - **SBOM 导出**——CycloneDX-like 与 SPDX-like JSON，带 Package URL、来自 lockfile
   `integrity` 字段的哈希，以及针对文档化 schema 子集的 `--validate` 模式。
+- **交互式 HTML 报告**——单个自包含文件（内联 CSS 与 JavaScript，不联网），包含评分环、
+  依赖深度直方图、许可证分布、扣分构成、严重度筛选标签、搜索（按 `/`）、排序、可展开的
+  证据以及明暗主题切换；即使禁用 JavaScript，表格与图表依然完整可读。
+- **比较两棵依赖树**：`dep-radar diff <base> <head>` 列出新增、移除与版本变化的包、新增的
+  安装脚本、新增与已消除的 findings 以及分数差，出现回归时以退出码 1 结束，可直接用于 PR
+  门禁（[docs/DIFF.md](docs/DIFF.md)）。
 - **机器可读 + 人类可读**两套输出：按优先级排序的终端报告、稳定的 `--json` schema、
-  自包含的 `--html` 报告，以及用于 CI 门禁的 `--fail-under`。
+  供代码扫描使用的 `--sarif` 2.1.0 日志，以及用于 CI 门禁的 `--fail-under`。
 
 ## 安装
 
@@ -71,9 +80,11 @@ python -m dep_radar --help  # the same CLI without installing
 
 ### 1. 审计一个项目
 
+![dep-radar scan](docs/terminal.png)
+
 ```console
-$ dep-radar scan examples/node-app
-dep-radar 1.0.0
+$ dep-radar scan examples/node-app --top 2
+dep-radar 1.1.0
   target     examples/node-app
   manifests  package.json, package-lock.json  lockfile: package-lock.json (v3)
 
@@ -82,6 +93,8 @@ dep-radar 1.0.0
 
   supply-chain score
    28/100  ███████░░░░░░░░░░░░░░░░░  grade F  do not ship
+  points lost 72: typosquat -27.1  licence -12.4  version-pin -8.8  abandoned -5.7  source-ref -5.3
+                  duplicate -4.2  install-script -4.2  advisory -3.8
 
   findings critical 2  high 3  medium 4  low 6  info 6
 
@@ -95,23 +108,16 @@ dep-radar 1.0.0
            edit distance 1 (deletion) from the popular package '@types/express'; a malicious lookalike can stea…
            fix: verify the publisher, then replace expres with @types/express or pin and audit the tarball
 
-  HIGH     restricted licence: UNLICENSED
-           package  legacy-sdk@1.0.0
-           UNLICENSED: Explicitly no licence granted
-           fix: review the vendor terms with legal before shipping
-
-  HIGH     copyleft licence: AGPL-3.0
-           package  mupdf@1.24.0
-           distributing binaries that include mupdf triggers source release obligations
-           fix: replace it with a permissive alternative or isolate it behind a process boundary
-
-  ... 17 more finding(s); raise --top or use --json for the full list
+  ... 19 more finding(s); raise --top or use --json for the full list
 
   score = 100 - sum of per-category penalties, each capped and diminishing (see docs/SCORING.md)
 ```
 
 当目标就在当前工作目录之内时，它以相对路径打印；否则打印绝对路径。上面这段记录是对仓库里
 自带的示例的真实运行结果——也正因如此，那棵树里是被故意“投毒”过的。
+
+`points lost` 那一行就是 [docs/SCORING.md](docs/SCORING.md) 里的按类别扣分表：四舍五入后的
+各项之和与 `100 - score` 在舍入误差内一致，所以分数当场就能核对。
 
 ### 2. 查清某个包为什么会出现在依赖树里
 
@@ -153,6 +159,8 @@ dep-radar explain accepts
 
 ### 3. 导出 SBOM，并在 CI 上设卡
 
+（SBOM 输出节选到第一个组件。）
+
 ```console
 $ dep-radar sbom examples/py-app --format cyclonedx --validate
 {
@@ -162,18 +170,13 @@ $ dep-radar sbom examples/py-app --format cyclonedx --validate
   "version": 1,
   "metadata": {
     "timestamp": "2026-01-01T00:00:00Z",
-    "tools": [{ "vendor": "dep-radar", "name": "dep-radar", "version": "1.0.0" }],
+    "tools": [{ "vendor": "dep-radar", "name": "dep-radar", "version": "1.1.0" }],
     "component": { "type": "application", "bom-ref": "pkg:pypi/py-app@root", "name": "py-app" }
   },
   "components": [
-    {
-      "type": "library",
-      "bom-ref": "pkg:pypi/celery",
-      "name": "celery",
-      "purl": "pkg:pypi/celery",
-      "scope": "required",
-      "licenses": [{ "license": { "name": "NOASSERTION" } }]
-    }
+    { "type": "library", "bom-ref": "pkg:pypi/celery", "name": "celery",
+      "purl": "pkg:pypi/celery", "scope": "required",
+      "licenses": [{ "license": { "name": "NOASSERTION" } }] }
   ]
 }
 ```
@@ -182,12 +185,43 @@ $ dep-radar sbom examples/py-app --format cyclonedx --validate
 # fail the build when the tree drops below 70/100
 dep-radar scan . --fail-under 70
 
-# write the human report and keep the machine one for the job artefact
-dep-radar scan . --html out/report.html --json > out/scan.json
+# 交互式 HTML 报告、供代码扫描使用的 SARIF 日志、机器可读的扫描结果
+dep-radar scan . --html out/report.html --sarif out/findings.sarif --json > out/scan.json
 
 # only the summary, no findings (for a cron job)
 dep-radar scan . --quiet
 ```
+
+### 4. 把分支和它的基线做对比
+
+```console
+$ dep-radar diff examples/py-app examples/node-app
+dep-radar diff  examples\py-app → examples\node-app
+  base  examples\py-app   12 packages   83/100 grade B   8 findings
+  head  examples\node-app   134 packages   28/100 grade F   15 findings
+
+  score     83 → 28  (-55)   grade B → F
+  packages  12 → 134 (+122)   direct 12 → 17   max depth 0 → 5   duplicates 0 → 3
+  findings  critical 0 → 2 (+2)  high 1 → 3 (+2)  medium 7 → 4 (-3)  low 0 → 6 (+6)
+
+  + added (134)
+      accepts@1.3.8
+      ... 114 more; use --json for the full list
+  ! new install scripts (1)
+      core-js@3.36.1  install
+  ! new findings (15)
+      CRITICAL possible typosquat: axois looks like axios  typosquat · axois
+      ...
+  verdict   REGRESSION
+            - score dropped from 83 to 28 (-55)
+            - 5 new high or critical finding(s): licence, typosquat, version-pin
+            - 1 package(s) now run install-time scripts: core-js@3.36.1
+```
+
+以上为节选（`...` 表示省略的行）；完整列表在 `--json` 里。`diff` 只跑基于 lockfile 的检查——
+不跑源码 import 扫描，因为分支上新加的包本来就还没被 import。出现回归（分数下降、新增
+high/critical finding、或新出现会在安装时运行脚本的包）时退出码为 1，否则为 0；`--no-fail`
+让它只报告不拦截。规则与 schema 见 [docs/DIFF.md](docs/DIFF.md)。
 
 ### 退出码
 
@@ -226,8 +260,10 @@ flowchart TD
     G6 --> H
     H --> I[terminal report]
     H --> J[scan JSON]
-    H --> K[HTML report]
+    H --> K[interactive HTML report]
+    H --> M[SARIF 2.1.0 log]
     E --> L[SBOM<br/>CycloneDX / SPDX]
+    E --> N[diff<br/>base vs head]
 ```
 
 解析器这一层是故意做“笨”的：它只负责把文件变成节点和边，并且清楚自己不知道什么。
@@ -242,6 +278,8 @@ Damerau-Levenshtein 距离，所以 1000 个包 x 282 个已知名字的耗时�
 
 打分是一个独立的、有文档的函数（[docs/SCORING.md](docs/SCORING.md)），而不是散落在报告
 代码里的魔法常数，所以你可以在 PR 里直接和这个公式辩论。
+各类报告（终端、JSON、HTML 交互约定、SARIF 映射）的规范见
+[docs/REPORT.md](docs/REPORT.md)。
 
 ## 设计取舍
 
@@ -261,9 +299,15 @@ Damerau-Levenshtein 距离，所以 1000 个包 x 282 个已知名字的耗时�
 上使用标准库的读取器，在 3.10 上使用自带的实现。`tests/test_toml_lite.py` 会同时驱动两条
 路径，并断言它们产生的图完全一致，所以 3.10 那条路径不是摆设。加一个 `tomli` 本来只是一行
 事，但一个供应链审计工具的安装过程为了 60 行解析代码去拉另一个包，实在太难看了——而且这套
-回退是在真实的 CPython 3.10.20 上跑绿了 247 个测试，不只是模拟出来的。
+回退由同一套测试在真实的 CPython 3.10.20 上验证过，不只是模拟出来的。
 不依赖 `requests`、不依赖 `rich`、不依赖 `click`：一个自己拖着巨大依赖树的供应链审计工具
 会成为自己最糟糕的演示，而 CLI 的规模小到用 `argparse` 正好。
+
+**4. HTML 报告是单个静态文件加约 150 行原生 JavaScript，绝不用框架。** 供应链报告会被当作
+附件塞进工单、发给评审者，或从 CI 产物里直接打开；任何依赖 CDN、构建步骤或服务端的东西，
+只要有一次请求失败，用户看到的就是一个白页。KPI、图表和 findings 表格都是服务端渲染好的
+HTML，所以脚本被禁用时报告依然完整；内联脚本只是在这份 DOM 上叠加筛选、排序和主题切换。
+同样的考虑也让文档里没有任何时间戳和随机 id：同一次扫描渲染两次，字节完全相同。
 
 ## 性能
 
@@ -273,14 +317,15 @@ Damerau-Levenshtein 距离，所以 1000 个包 x 282 个已知名字的耗时�
 
 | 包数量 | lockfile 大小 | 中位数 (ms) | 最小值 (ms) | 最大值 (ms) | 最大深度 |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 100 | 32.9 KB | 57.16 | 45.64 | 70.59 | 1 |
-| 500 | 174.4 KB | 218.20 | 196.13 | 238.84 | 8 |
-| 1000 | 349.0 KB | 490.66 | 427.05 | 551.12 | 16 |
-| 2000 | 707.1 KB | 1378.06 | 1260.75 | 1655.06 | 33 |
+| 100 | 32.9 KB | 44.97 | 40.35 | 61.78 | 1 |
+| 500 | 174.4 KB | 200.16 | 188.96 | 223.12 | 8 |
+| 1000 | 349.0 KB | 443.28 | 430.66 | 475.21 | 16 |
+| 2000 | 707.1 KB | 1157.34 | 1068.97 | 1307.18 | 33 |
 
 原始数据：[benchmarks/results.json](benchmarks/results.json)、
-[benchmarks/RESULTS.md](benchmarks/RESULTS.md)。1000 个包的树扫描耗时 **0.49 s**，
-而预算是 2 s；耗时随包数量线性增长（每个包约 0.5 ms），而不是二次增长。
+[benchmarks/RESULTS.md](benchmarks/RESULTS.md)。1000 个包的树扫描耗时 **0.44 s**，
+而预算是 2 s；耗时与包数量大致成线性（1000 个包以内每个包约 0.45 ms，到 2000 个包时
+树更深，约 0.58 ms）。
 
 ## 对比
 
@@ -289,6 +334,7 @@ Damerau-Levenshtein 距离，所以 1000 个包 x 282 个已知名字的耗时�
 | 可离线运行 | **是** | 否（registry 漏洞 API） | 否（PyPI + OSV API） | 否 |
 | 一个工具同时覆盖 Node 和 Python | **是** | 仅 Node | 仅 Python | 是 |
 | 依赖路径 / `explain` | **是，内置** | 否 | 否 | 是（付费档） |
+| 与基线做 lockfile 对比 | **是（`diff`）** | 否 | 否 | 是（PR 检查） |
 | 许可证风险分级 | **是，离线表** | 否 | 否 | 是 |
 | 仿冒包检测 | **是，编辑距离** | 否 | 否 | 是（Socket） |
 | 实时 CVE 数据库 | 25 条人工维护条目 | registry 数据流 | OSV | 完整，商业 |
@@ -305,12 +351,13 @@ Damerau-Levenshtein 距离，所以 1000 个包 x 282 个已知名字的耗时�
 - 把提交进仓库的漏洞快照换成可导入的 OSV/GHSA JSON 包（`dep-radar db import`），同时保持
   离线、可复现的默认行为。
 - `pnpm-lock.yaml` 以及 `uv.lock` / `Pipfile.lock` 解析器。
-- 一个 `diff` 命令：比较两个 lockfile，展示新增的包、新增的安装脚本，以及分支之间的分数差异。
+- 通过 `dep-radar.toml` 做规则配置，让项目无需改代码就能禁用或调整某个类别的权重
+  （例如在 GPL 项目里放行 GPL 依赖）。
 - 可选的传递依赖 CVE 匹配，对照*用户自己提供*的 SBOM 或漏洞文件，让团队在扫描时无需联网也能
   用上自己的威胁情报。
 - 带签名的扫描输出（in-toto 风格证明），用于 CI 溯源。
 
-v1.0 里刻意砍掉了哪些东西、为什么砍，完整清单见 [docs/ROADMAP.md](docs/ROADMAP.md)。
+dep-radar 刻意不做什么、为什么，完整清单见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
 ## 参与贡献
 

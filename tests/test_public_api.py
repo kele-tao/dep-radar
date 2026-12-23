@@ -12,7 +12,7 @@ from dep_radar import scan_path
 
 
 def test_version_is_exposed():
-    assert dep_radar.__version__ == "1.0.0"
+    assert dep_radar.__version__ == "1.1.0"
 
 
 def test_scan_path_returns_analysis(node_app):

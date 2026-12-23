@@ -104,6 +104,14 @@ Removing both typosquats alone would move the score above 50; that ordering is
 intentional, since a lookalike package is the one finding that can compromise a machine
 during `npm install`.
 
+## Where the breakdown is shown
+
+`dep_radar.analyzer.penalty_breakdown()` returns the Penalty column of that table as
+`(category, points)` pairs, largest first. Three surfaces use it: the terminal report's
+`points lost` line under the score, the *Where the points went* card in the HTML report
+and the `score_penalties` object in the JSON report. Rounded values add up to
+`100 - score` to within the 0.1 rounding step.
+
 ## What the score is not
 
 It is not a probability of compromise, and it is not comparable across ecosystems:

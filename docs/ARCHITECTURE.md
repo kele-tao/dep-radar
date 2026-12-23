@@ -12,9 +12,13 @@ src/dep_radar/
   typosquat.py    Damerau-Levenshtein with length bucketing, popular-name list
   advisories.py   committed advisory snapshot matching
   source_scan.py  Python AST + JS/TS import extraction, unused direct deps
-  analyzer.py     findings, categories, score
-  report.py       terminal / JSON / HTML rendering
+  analyzer.py     findings, categories, category labels, score, penalty breakdown
+  diff.py         tree vs tree comparison (added / removed / changed, regressions)
+  paths.py        working-directory-relative path display
+  report.py       terminal / JSON / diff rendering, score line and bars
+  html_report.py  self-contained interactive HTML report (inline CSS + JS)
   sbom.py         CycloneDX-like and SPDX-like documents
+  sarif.py        SARIF 2.1.0 export for code scanning
   cli.py          argparse CLI, exit codes, friendly errors
   data/           committed snapshots: popular.json, licenses.json, advisories.json
 ```
@@ -24,9 +28,13 @@ src/dep_radar/
 1. `model.py` imports nothing from the rest of the package; everything can import it.
 2. `parsers/` only produces graphs. It never scores, renders or reaches the network.
 3. `analyzer.py` is the only place that decides severity and score.
-4. `report.py` and `sbom.py` are pure renderers: `Analysis -> str`. That is what makes
-   `tests/test_report.py` able to assert on output without touching the filesystem.
+4. `report.py`, `html_report.py`, `sbom.py` and `sarif.py` are pure renderers:
+   `Analysis -> str` (or `dict`). That is what makes `tests/test_report.py`,
+   `tests/test_html_report.py` and `tests/test_sarif.py` able to assert on output
+   without touching the filesystem.
 5. `cli.py` is the only module that prints to stdout, writes files or exits.
+6. `diff.py` consumes two `Analysis` objects and never mutates them; the text and JSON
+   renderers both read the resulting `DiffResult`.
 
 ## Determinism
 

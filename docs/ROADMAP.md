@@ -1,9 +1,9 @@
 # Roadmap and deliberate cuts
 
-This file records what v1.0 does **not** do, so nobody has to guess whether a missing
-feature is a bug or a decision.
+This file records what dep-radar does **not** do, so nobody has to guess whether a
+missing feature is a bug or a decision.
 
-## Cut from v1.0
+## Deliberately not shipped
 
 - **Live advisory feed.** The advisory snapshot
   (`src/dep_radar/data/advisories.json`) is 25 hand-curated public incidents, committed
@@ -28,11 +28,11 @@ feature is a bug or a decision.
 
 1. `dep-radar db import --format osv path/to/osv.json` to use a real advisory export
    while staying offline at scan time.
-2. `dep-radar diff <old-lock> <new-lock>`: new packages, new install scripts, score delta
-   between two branches. The graph layer already supports it; only the CLI and a
-   comparator are missing.
-3. `pnpm-lock.yaml` support. The format is YAML, and the parser would be a sibling of
+2. `pnpm-lock.yaml` support. The format is YAML, and the parser would be a sibling of
    `parsers/npm.py`, reusing the same resolution rules.
-4. Rule configuration: `dep-radar.toml` to disable a category (for example, allow a
+3. Rule configuration: `dep-radar.toml` to disable a category (for example, allow a
    GPL dependency in a GPL project) without changing the code.
-5. SARIF output for GitHub code scanning annotations, so findings appear inline on a PR.
+4. `uv.lock` and `Pipfile.lock` parsers for the Python side, reusing the version
+   matching in `semver.py` and the requirement handling in `parsers/python.py`.
+5. Signed scan output (in-toto-style attestation) so a CI artefact carries provenance
+   for the exact tree it describes.

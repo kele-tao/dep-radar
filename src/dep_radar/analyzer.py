@@ -34,6 +34,19 @@ CATEGORY_CAPS = {
     "abandoned": 8,
 }
 
+# Human-readable name for every category, shared by the HTML and SARIF renderers.
+CATEGORY_LABELS = {
+    "version-pin": "Version pinning",
+    "typosquat": "Typosquat",
+    "licence": "Licence",
+    "advisory": "Advisory",
+    "install-script": "Install script",
+    "source-ref": "Source reference",
+    "duplicate": "Duplicate versions",
+    "unused": "Unused direct dependency",
+    "abandoned": "Deprecated package",
+}
+
 VAGUE_SPECS = {"", "*", "latest", "x", "X"}
 
 
@@ -75,6 +88,7 @@ class Analysis:
     licence_summary: dict[str, int]
     advisories_checked: int
     import_scan: ImportScan
+    penalties: list[tuple[str, float]] = field(default_factory=list)
 
 
 def _add(
@@ -375,6 +389,25 @@ def compute_score(findings: list[Finding]) -> tuple[int, str]:
     return score, grade_for(score)
 
 
+def penalty_breakdown(findings: list[Finding]) -> list[tuple[str, float]]:
+    """Points lost per category, largest first.
+
+    Uses the same capped diminishing-returns curve as :func:`compute_score`, so the
+    rounded values add up to ``100 - score`` to within the rounding step. Categories
+    whose findings weigh nothing (``info``) are omitted.
+    """
+    raw: dict[str, int] = {}
+    for finding in findings:
+        raw[finding.category] = raw.get(finding.category, 0) + finding.severity.weight
+    pairs = [
+        (category, round(category_penalty(category, weight), 1))
+        for category, weight in raw.items()
+        if weight > 0
+    ]
+    pairs.sort(key=lambda item: (-item[1], item[0]))
+    return pairs
+
+
 def grade_for(score: int) -> str:
     if score >= 90:
         return "A"
@@ -414,4 +447,5 @@ def analyze(project: Project, root: Path | None = None, scan_sources_flag: bool 
         licence_summary=summary,
         advisories_checked=advisory_count,
         import_scan=import_scan,
+        penalties=penalty_breakdown(findings),
     )

@@ -10,9 +10,9 @@
     {
       "packages": 100,
       "lockfile_kb": 32.9,
-      "median_ms": 57.16,
-      "min_ms": 45.64,
-      "max_ms": 70.59,
+      "median_ms": 44.97,
+      "min_ms": 40.35,
+      "max_ms": 61.78,
       "findings": 15,
       "max_depth": 1,
       "score": 84
@@ -20,9 +20,9 @@
     {
       "packages": 500,
       "lockfile_kb": 174.4,
-      "median_ms": 218.2,
-      "min_ms": 196.13,
-      "max_ms": 238.84,
+      "median_ms": 200.16,
+      "min_ms": 188.96,
+      "max_ms": 223.12,
       "findings": 72,
       "max_depth": 8,
       "score": 84
@@ -30,9 +30,9 @@
     {
       "packages": 1000,
       "lockfile_kb": 349.0,
-      "median_ms": 490.66,
-      "min_ms": 427.05,
-      "max_ms": 551.12,
+      "median_ms": 443.28,
+      "min_ms": 430.66,
+      "max_ms": 475.21,
       "findings": 143,
       "max_depth": 16,
       "score": 84
@@ -40,9 +40,9 @@
     {
       "packages": 2000,
       "lockfile_kb": 707.1,
-      "median_ms": 1378.06,
-      "min_ms": 1260.75,
-      "max_ms": 1655.06,
+      "median_ms": 1157.34,
+      "min_ms": 1068.97,
+      "max_ms": 1307.18,
       "findings": 286,
       "max_depth": 33,
       "score": 84

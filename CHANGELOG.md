@@ -6,6 +6,39 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-23
+
+### Added
+
+- `dep-radar diff <base> <head>`: compares two dependency trees and reports added,
+  removed and changed packages (upgraded / downgraded / changed), packages that newly
+  run install-time scripts, new and resolved findings, and the score delta. Exits 1 on
+  a regression (score drop, new high/critical finding, new install script); `--json`
+  emits the `dep-radar/diff@1` document and `--no-fail` turns it into a report-only
+  check. Rules and schema: `docs/DIFF.md`.
+- `dep-radar scan --sarif FILE`: writes a SARIF 2.1.0 log of the findings - one rule per
+  category, severity-mapped levels (`critical`/`high` -> `error`, `medium` ->
+  `warning`, `low`/`info` -> `note`) and stable `depRadarFinding/v1` fingerprints for
+  code scanning. Mapping: `docs/REPORT.md`.
+- Interactive HTML report (`--html`): score ring, KPI cards, dependency-depth
+  histogram, licence distribution, penalty breakdown, duplicate versions, scan
+  coverage, severity filter chips with counts, search (`/` focuses, `Esc` clears),
+  category filter, sorting, live result count, expandable evidence and a light/dark
+  toggle. Still one self-contained file with no external assets, readable with
+  JavaScript disabled, every value escaped, byte-identical for identical input.
+- Terminal report prints a `points lost` line under the score: the points each finding
+  category removed, from the new `analyzer.penalty_breakdown()`.
+- JSON report gains `score_penalties`: the same breakdown per category.
+- `docs/REPORT.md`: the report formats, the HTML interaction contract, the SARIF
+  mapping and the edge cases they pin down.
+
+### Changed
+
+- `display_path` lives in `dep_radar.paths` and is shared by the terminal and HTML
+  reports, so both show a target inside the working directory as a relative path.
+- `docs/ARCHITECTURE.md`, `docs/ROADMAP.md` and `docs/SCORING.md` cover the new modules
+  and report surfaces; `docs/ROADMAP.md` drops the two items that shipped (diff, SARIF).
+
 ### Fixed
 
 - `pyproject.toml` and `poetry.lock` are now parsed on Python 3.10. The stdlib `tomllib`
@@ -45,4 +78,5 @@ First public release.
   `benchmarks/results.json` plus `benchmarks/RESULTS.md`.
 - Zero runtime dependencies; Python 3.10+.
 
+[1.1.0]: https://github.com/kele-tao/dep-radar/releases/tag/v1.1.0
 [1.0.0]: https://github.com/kele-tao/dep-radar/releases/tag/v1.0.0

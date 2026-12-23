@@ -13,7 +13,10 @@ import sys
 from dataclasses import dataclass
 
 from .analyzer import Analysis, Finding
+from .diff import DiffResult
+from .html_report import render_html as render_html
 from .model import Severity
+from .paths import display_path
 from .version import __version__
 
 RESET = "\x1b[0m"
@@ -99,21 +102,36 @@ def headline(analysis: Analysis, theme: Theme | None = None) -> str:
     return line
 
 
-def display_path(path) -> str:
-    """Show a path relative to the working directory when it is inside it."""
-    import pathlib
-
-    try:
-        return str(pathlib.Path(path).resolve().relative_to(pathlib.Path.cwd()))
-    except (ValueError, OSError):
-        return str(path)
-
-
 def _short(text: str, width: int, unicode: bool = True) -> str:
     if len(text) <= width:
         return text
     tail = "\u2026" if unicode else "..."
     return text[: max(0, width - len(tail))] + tail
+
+
+def _penalty_lines(analysis: Analysis, theme: Theme) -> list[str]:
+    """Word-wrap the penalty line so a long category list never breaks mid-word."""
+    limit = min(theme.width, 100)
+    prefix = "  points lost " + str(100 - analysis.score) + ": "
+    indent = " " * len(prefix)
+    lines: list[str] = []
+    visible = prefix
+    rendered = theme.dim(prefix)
+    fresh = True
+    for category, points in analysis.penalties:
+        label = category + " -" + str(points)
+        painted = theme.paint(category, "\x1b[36m") + theme.dim(" -" + str(points))
+        gap = "" if fresh else "  "
+        if not fresh and len(visible) + len(gap) + len(label) > limit:
+            lines.append(rendered)
+            visible = indent
+            rendered = indent
+            gap = ""
+        visible += gap + label
+        rendered += gap + painted
+        fresh = False
+    lines.append(rendered)
+    return lines
 
 
 def render_terminal(analysis: Analysis, theme: Theme | None = None, top: int = 25) -> str:
@@ -153,6 +171,8 @@ def render_terminal(analysis: Analysis, theme: Theme | None = None, top: int = 2
     out.append("")
     out.append("  supply-chain score")
     out.append("  " + headline(analysis, theme))
+    if analysis.penalties:
+        out.extend(_penalty_lines(analysis, theme))
     out.append("")
 
     if not analysis.findings:
@@ -244,6 +264,7 @@ def analysis_to_dict(analysis: Analysis) -> dict:
             "by_ecosystem": dict(sorted(stats.by_ecosystem.items())),
         },
         "licenses": dict(sorted(analysis.licence_summary.items())),
+        "score_penalties": {category: points for category, points in analysis.penalties},
         "advisories_checked": analysis.advisories_checked,
         "findings": [finding.as_dict() for finding in analysis.findings],
         "severity_counts": _severity_counts(analysis),
@@ -268,116 +289,181 @@ def render_json(analysis: Analysis, indent: int = 2) -> str:
     return json.dumps(analysis_to_dict(analysis), indent=indent, ensure_ascii=False, sort_keys=False)
 
 
-HTML_TEMPLATE = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8">
-<title>dep-radar report - __TITLE__</title>
-<style>
-  :root { color-scheme: dark; }
-  body { margin:0; background:#0b0f17; color:#d7dee8;
-         font:14px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif; }
-  header { padding:28px 32px 20px; border-bottom:1px solid #1f2937; background:#0f1624; }
-  h1 { margin:0 0 4px; font-size:20px; letter-spacing:.2px; }
-  .sub { color:#8b9bb4; font-size:12.5px; font-family:ui-monospace,Consolas,monospace; }
-  .score { display:flex; align-items:center; gap:18px; margin-top:18px; }
-  .num { font:700 44px/1 ui-monospace,Consolas,monospace; }
-  .bar { flex:1; height:14px; border-radius:7px; background:#1b2637; overflow:hidden; }
-  .fill { height:100%; }
-  main { padding:22px 32px 40px; }
-  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
-  .card { background:#111a29; border:1px solid #1f2937; border-radius:10px; padding:12px 14px; }
-  .card b { display:block; font:700 22px/1.2 ui-monospace,Consolas,monospace; }
-  .card span { color:#8b9bb4; font-size:12px; text-transform:uppercase; letter-spacing:.08em; }
-  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.1em; color:#8b9bb4;
-       margin:30px 0 12px; }
-  table { width:100%; border-collapse:collapse; }
-  td, th { padding:9px 10px; border-bottom:1px solid #1a2334; text-align:left; vertical-align:top; }
-  th { color:#8b9bb4; font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
-  .sev { font:700 11px/1 ui-monospace,Consolas,monospace; padding:4px 7px; border-radius:5px; }
-  .critical { background:#4c0d16; color:#ff8b8b; }
-  .high { background:#4a1010; color:#ff9d9d; }
-  .medium { background:#3d2a06; color:#ffd166; }
-  .low { background:#0c2f3a; color:#67e8f9; }
-  .info { background:#1b2331; color:#9aa8bd; }
-  code { font-family:ui-monospace,Consolas,monospace; color:#c3cfe2; }
-  .detail { color:#96a3b8; font-size:12.5px; }
-  .fix { color:#6ee7a8; font-size:12.5px; margin-top:3px; }
-  footer { padding:0 32px 34px; color:#5f6c82; font-size:12px; }
-</style></head><body>
-<header>
-  <h1>__TITLE__</h1>
-  <div class="sub">__SUBTITLE__</div>
-  <div class="score">
-    <div class="num" style="color:__COLOR__">__SCORE__<span style="font-size:16px;color:#5f6c82">/100</span></div>
-    <div class="bar"><div class="fill" style="width:__SCORE__%;background:__COLOR__"></div></div>
-    <div style="color:__COLOR__;font-weight:700">grade __GRADE__</div>
-  </div>
-</header>
-<main>
-  <div class="cards">__CARDS__</div>
-  <h2>Findings (__COUNT__)</h2>
-  <table><thead><tr><th>Severity</th><th>Package</th><th>Finding</th></tr></thead>
-  <tbody>__ROWS__</tbody></table>
-</main>
-<footer>Generated offline by dep-radar __VERSION__ - no network access, deterministic output.</footer>
-</body></html>
-"""
+def _signed(value: int) -> str:
+    return ("+" + str(value)) if value > 0 else str(value)
 
 
-def render_html(analysis: Analysis) -> str:
-    """A self-contained HTML report (inline CSS, no external assets)."""
-    import html as html_module
-
-    project = analysis.project
+def _diff_tree_line(label: str, analysis: Analysis, theme: Theme) -> str:
     stats = analysis.stats
-    colour = {"A": "#4ade80", "B": "#4ade80", "C": "#fbbf24", "D": "#ff5f5f", "F": "#ff5f5f"}[
-        analysis.grade
-    ]
-    cards = [
-        ("packages", stats.total),
-        ("direct", stats.direct),
-        ("transitive", stats.transitive),
-        ("max depth", stats.max_depth),
-        ("duplicate versions", stats.duplicate_versions),
-        ("findings", len(analysis.findings)),
-    ]
-    card_html = "".join(
-        '<div class="card"><b>' + str(value) + "</b><span>" + label + "</span></div>"
-        for label, value in cards
+    return (
+        theme.dim("  " + label.ljust(6))
+        + display_path(analysis.project.root)
+        + theme.dim("   ")
+        + str(stats.total)
+        + " packages   "
+        + theme.paint(str(analysis.score) + "/100", GRADE_COLORS[analysis.grade])
+        + theme.dim(" grade " + analysis.grade + "   ")
+        + str(len(analysis.findings))
+        + " findings"
     )
-    rows: list[str] = []
-    for finding in analysis.findings:
-        rows.append(
-            "<tr>"
-            '<td><span class="sev '
-            + finding.severity.value
-            + '">'
-            + finding.severity.value.upper()
-            + "</span></td>"
-            + "<td><code>"
-            + html_module.escape(finding.package)
-            + "</code></td>"
-            + "<td><strong>"
-            + html_module.escape(finding.title)
-            + "</strong>"
-            + ('<div class="detail">' + html_module.escape(finding.detail) + "</div>"
-               if finding.detail else "")
-            + ('<div class="fix">fix: ' + html_module.escape(finding.suggestion) + "</div>"
-               if finding.suggestion else "")
-            + "</td></tr>"
+
+
+DIFF_LIST_LIMIT = 20
+
+
+def _diff_section(
+    title: str, colour: str, items: list[str], theme: Theme, limit: int = DIFF_LIST_LIMIT
+) -> list[str]:
+    lines = ["  " + theme.paint(title + " (" + str(len(items)) + ")", colour)]
+    lines.extend("      " + item for item in items[:limit])
+    hidden = len(items) - limit
+    if hidden > 0:
+        lines.append(
+            theme.dim(
+                "      \u2026 " + str(hidden) + " more; use --json for the full list"
+            )
         )
-    title = "dep-radar - " + project.root.name
-    subtitle = " / ".join(project.manifests) + ("  lockfile: " + project.lockfile if project.lockfile else "")
-    page = HTML_TEMPLATE
-    for key, value in (
-        ("__TITLE__", html_module.escape(title)),
-        ("__SUBTITLE__", html_module.escape(subtitle)),
-        ("__COLOR__", colour),
-        ("__SCORE__", str(analysis.score)),
-        ("__GRADE__", analysis.grade),
-        ("__CARDS__", card_html),
-        ("__COUNT__", str(len(analysis.findings))),
-        ("__ROWS__", "".join(rows) or '<tr><td colspan="3">no findings</td></tr>'),
-        ("__VERSION__", __version__),
-    ):
-        page = page.replace(key, value)
-    return page
+    lines.append("")
+    return lines
+
+
+def _diff_finding_line(finding: Finding, theme: Theme) -> str:
+    label = finding.severity.value.upper().ljust(8)
+    return (
+        theme.paint(label, SEVERITY_COLORS[finding.severity])
+        + " "
+        + theme.heading(_short(finding.title, theme.width - 52, theme.unicode))
+        + theme.dim("  " + finding.category + " \u00b7 " + finding.package)
+    )
+
+
+def render_diff_terminal(result: DiffResult, theme: Theme | None = None) -> str:
+    """The text report of ``dep-radar diff`` (semantics in docs/DIFF.md)."""
+    theme = theme or Theme(color=False)
+    base, head = result.base, result.head
+    out: list[str] = [
+        theme.heading("dep-radar diff")
+        + theme.dim(
+            "  "
+            + display_path(base.project.root)
+            + " \u2192 "
+            + display_path(head.project.root)
+        ),
+        _diff_tree_line("base", base, theme),
+        _diff_tree_line("head", head, theme),
+        "",
+    ]
+
+    score_delta = head.score - base.score
+    if score_delta > 0:
+        score_change = theme.paint(_signed(score_delta), "\x1b[32m")
+    elif score_delta < 0:
+        score_change = theme.paint(_signed(score_delta), "\x1b[31m")
+    else:
+        score_change = theme.dim("0")
+    out.append(
+        "  "
+        + theme.dim("score".ljust(10))
+        + theme.paint(str(base.score), GRADE_COLORS[base.grade])
+        + theme.dim(" \u2192 ")
+        + theme.paint(str(head.score), GRADE_COLORS[head.grade])
+        + "  ("
+        + score_change
+        + ")"
+        + theme.dim("   grade " + base.grade + " \u2192 " + head.grade)
+    )
+
+    before_stats, after_stats = base.stats, head.stats
+    out.append(
+        "  "
+        + theme.dim("packages".ljust(10))
+        + str(before_stats.total)
+        + theme.dim(" \u2192 ")
+        + str(after_stats.total)
+        + " ("
+        + _signed(after_stats.total - before_stats.total)
+        + ")"
+        + theme.dim(
+            "   direct "
+            + str(before_stats.direct)
+            + " \u2192 "
+            + str(after_stats.direct)
+            + "   max depth "
+            + str(before_stats.max_depth)
+            + " \u2192 "
+            + str(after_stats.max_depth)
+            + "   duplicates "
+            + str(len(before_stats.duplicates))
+            + " \u2192 "
+            + str(len(after_stats.duplicates))
+        )
+    )
+
+    before_counts = _severity_counts(base)
+    after_counts = _severity_counts(head)
+    severity_parts: list[str] = []
+    for severity in Severity:
+        before = before_counts[severity.value]
+        after = after_counts[severity.value]
+        if before == 0 and after == 0:
+            continue
+        text = severity.value + " " + str(before) + " \u2192 " + str(after)
+        if after != before:
+            text += " (" + _signed(after - before) + ")"
+        severity_parts.append(theme.paint(text, SEVERITY_COLORS[severity]))
+    out.append("  " + theme.dim("findings".ljust(10)) + "  ".join(severity_parts))
+    out.append("")
+
+    if not result.has_changes:
+        out.append(theme.dim("  no dependency changes between the two trees"))
+        out.append("")
+    if result.added:
+        items = [
+            entry.key
+            + (theme.dim("   runs install-time scripts") if entry.has_install_script else "")
+            for entry in result.added
+        ]
+        out.extend(_diff_section("+ added", "\x1b[32m", items, theme))
+    if result.removed:
+        out.extend(
+            _diff_section("- removed", "\x1b[31m", [entry.key for entry in result.removed], theme)
+        )
+    if result.changed:
+        items = [
+            theme.heading(change.name)
+            + "  "
+            + _short(", ".join(change.before), 32, theme.unicode)
+            + theme.dim(" \u2192 ")
+            + _short(", ".join(change.after), 32, theme.unicode)
+            + theme.dim("  (" + change.direction + ")")
+            for change in result.changed
+        ]
+        out.extend(_diff_section("~ changed", "\x1b[33m", items, theme))
+    if result.new_install_scripts:
+        items = [
+            entry["package"] + theme.dim("  " + ", ".join(entry["scripts"]))
+            for entry in result.new_install_scripts
+        ]
+        out.extend(_diff_section("! new install scripts", "\x1b[1;91m", items, theme))
+    if result.new_findings:
+        items = [_diff_finding_line(finding, theme) for finding in result.new_findings]
+        out.extend(_diff_section("! new findings", "\x1b[1;91m", items, theme))
+    if result.resolved_findings:
+        items = [_diff_finding_line(finding, theme) for finding in result.resolved_findings]
+        out.extend(_diff_section("\u2713 resolved findings", "\x1b[32m", items, theme))
+
+    if result.regression:
+        out.append("  " + theme.paint("verdict".ljust(10) + "REGRESSION", "\x1b[1;91m"))
+        for reason in result.reasons:
+            out.append("  " + " " * 10 + theme.dim("- ") + reason)
+    else:
+        out.append(
+            "  " + theme.dim("verdict".ljust(10)) + theme.paint("no regression", "\x1b[1;32m")
+        )
+    out.append(
+        theme.dim(
+            "  diff compares lockfile-derived checks only; source import scanning is not "
+            "run (see docs/DIFF.md)"
+        )
+    )
+    return "\n".join(out)

@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import __version__
 from .analyzer import analyze
+from .diff import diff_analyses, diff_to_dict
 from .graph import compute_stats
 from .graph import explain as explain_graph
 from .model import Project
@@ -23,19 +24,24 @@ from .parsers.npm import NpmParseError
 from .parsers.python import RequirementError
 from .report import (
     Theme,
+    render_diff_terminal,
     render_html,
     render_json,
     render_terminal,
     supports_color,
 )
+from .sarif import render as render_sarif
 from .sbom import render as render_sbom
 from .sbom import validate as validate_sbom
 
 EPILOG = """examples:
   dep-radar scan .                          audit the current project
   dep-radar scan examples/node-app --json   machine-readable output
+  dep-radar scan . --html report.html       self-contained interactive report
+  dep-radar scan . --sarif findings.sarif   SARIF 2.1.0 for GitHub code scanning
   dep-radar explain lodash                  why is lodash in my tree
   dep-radar sbom --format cyclonedx         emit a CycloneDX SBOM
+  dep-radar diff ../main .                  what changed since the base branch
   dep-radar scan . --fail-under 70          fail CI when the score is too low
 
 exit codes: 0 ok, 1 quality gate failed, 2 usage error
@@ -64,6 +70,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(scan)
     scan.add_argument("--json", action="store_true", help="emit the JSON report instead of text")
     scan.add_argument("--html", metavar="FILE", help="also write a self-contained HTML report")
+    scan.add_argument(
+        "--sarif",
+        metavar="FILE",
+        help="also write a SARIF 2.1.0 log of the findings (for code scanning)",
+    )
     scan.add_argument(
         "--fail-under",
         type=int,
@@ -102,6 +113,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sbom.add_argument("--out", metavar="FILE", help="write to FILE instead of stdout")
     sbom.add_argument("--validate", action="store_true", help="validate the documented schema subset")
+
+    diff = sub.add_parser(
+        "diff",
+        help="compare two dependency trees and flag regressions",
+        description="Compare two project trees: added, removed and changed packages, new install "
+        "scripts, new and resolved findings, and the score delta. Exits 1 on a regression.",
+    )
+    diff.add_argument("base", help="project directory of the base tree")
+    diff.add_argument("head", help="project directory of the head tree")
+    diff.add_argument(
+        "--ecosystem",
+        choices=["auto", "npm", "pypi"],
+        default="auto",
+        help="force an ecosystem instead of auto-detection",
+    )
+    diff.add_argument("--json", action="store_true", help="emit the JSON diff instead of text")
+    diff.add_argument("--no-color", action="store_true", help="disable ANSI colours")
+    diff.add_argument(
+        "--no-fail",
+        action="store_true",
+        help="always exit 0 when both trees parsed, even on a regression",
+    )
 
     return parser
 
@@ -166,6 +199,10 @@ def cmd_scan(args: argparse.Namespace) -> int:
         out = Path(args.html)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(render_html(analysis), encoding="utf-8")
+    if args.sarif:
+        out = Path(args.sarif)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(render_sarif(analysis) + "\n", encoding="utf-8")
     if args.json:
         print(render_json(analysis))
     elif not args.quiet:
@@ -246,6 +283,25 @@ def cmd_sbom(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_diff(args: argparse.Namespace) -> int:
+    base_root = Path(args.base).resolve()
+    head_root = Path(args.head).resolve()
+    base_project = _load(base_root, args.ecosystem)
+    head_project = _load(head_root, args.ecosystem)
+    # Source import scanning is skipped on purpose: a package added on a branch is not
+    # imported yet, so an `unused` finding would be an artefact rather than a regression.
+    base = analyze(base_project, root=base_root, scan_sources_flag=False)
+    head = analyze(head_project, root=head_root, scan_sources_flag=False)
+    result = diff_analyses(base, head)
+    if args.json:
+        print(json.dumps(diff_to_dict(result), indent=2, ensure_ascii=False))
+    else:
+        print(render_diff_terminal(result, theme=_theme(args)))
+    if result.regression and not args.no_fail:
+        return 1
+    return 0
+
+
 def _force_utf8_stdout() -> None:
     """Windows consoles default to a legacy code page; prefer UTF-8 when we can."""
     for stream in (sys.stdout, sys.stderr):
@@ -265,7 +321,12 @@ def main(argv: list[str] | None = None) -> int:
     if args.command is None:
         parser.print_help()
         return 2
-    handlers = {"scan": cmd_scan, "explain": cmd_explain, "sbom": cmd_sbom}
+    handlers = {
+        "scan": cmd_scan,
+        "explain": cmd_explain,
+        "sbom": cmd_sbom,
+        "diff": cmd_diff,
+    }
     handler = handlers[args.command]
     try:
         return handler(args)

@@ -20,7 +20,7 @@ def test_version_flag(capsys):
     with pytest.raises(SystemExit) as excinfo:
         main(["--version"])
     assert excinfo.value.code == 0
-    assert "dep-radar 1.0.0" in capsys.readouterr().out
+    assert "dep-radar 1.1.0" in capsys.readouterr().out
 
 
 def test_no_command_prints_help_and_exits_2(capsys):

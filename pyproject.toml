@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dep-radar"
-version = "1.0.0"
-description = "Offline supply-chain audit for Python and Node projects: dependency graph stats, typosquat detection, licence risk, install-script flags, SBOM export and a 0-100 score."
+version = "1.1.0"
+description = "Offline supply-chain audit for Python and Node projects: dependency graph stats, typosquat detection, licence risk, install-script flags, interactive HTML report, SBOM and SARIF export, tree diff and a 0-100 score."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "kele" }]
-keywords = ["supply-chain", "security", "dependencies", "sbom", "cli", "devops"]
+keywords = ["supply-chain", "security", "dependencies", "sbom", "sarif", "cli", "devops"]
 classifiers = [
   "Development Status :: 5 - Production/Stable",
   "Environment :: Console",
